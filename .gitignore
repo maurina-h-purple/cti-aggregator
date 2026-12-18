@@ -1,0 +1,22 @@
+# Environments and caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Generated and runtime data (never commit)
+output/
+data/
+logs/
+*.db
+*.db-wal
+*.db-shm
+
+# Secrets and local overrides
+.env
+*.key
+secrets/
+
+# Old/backup files
+*.bak
+_to_delete/

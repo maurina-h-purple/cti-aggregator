@@ -1,4 +1,4 @@
-# OSINT Aggregator — source configuration
+# CTI Aggregator — source configuration
 # Only http/https feed URLs are accepted. Edit freely; the script validates on load.
 
 settings:
@@ -6,8 +6,11 @@ settings:
   max_items_per_source: 40
   request_timeout: 15        # seconds
   max_response_bytes: 5242880  # 5 MB cap per feed
-  dedupe_similarity: 0.75    # title token Jaccard threshold
-  output_dir: output
+  dedupe_similarity: 0.75    # title token Jaccard threshold (replaced by story clustering in Phase 2)
+  retention_days: 365        # articles older than this are pruned from the database
+  data_dir: data             # SQLite database + backups (relative to the project folder)
+  output_dir: output         # generated site
+  log_dir: logs              # rotating run logs
 
 # Watchlist: case-insensitive whole-word/phrase matches flag an article as an ALERT.
 # Add your vendors, products, and org names here.

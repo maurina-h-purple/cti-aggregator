@@ -1,0 +1,6 @@
+# Direct dependencies. Edit here, then regenerate the hashed lock file:
+#   pip-compile --generate-hashes --allow-unsafe --strip-extras -o requirements.txt requirements.in
+feedparser==6.0.14
+requests==2.34.2
+PyYAML==6.0.5
+truststore==0.10.5

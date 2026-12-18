@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Deliberately hostile test feed. Every item probes one defense. -->
+<rss version="2.0">
+<channel>
+  <title>Hostile test feed</title>
+  <link>https://example.com/</link>
+  <description>Test fixture</description>
+
+  <item>
+    <title>&lt;script&gt;alert(1)&lt;/script&gt;Real &lt;b&gt;headline&lt;/b&gt; about CVE-2026-1234</title>
+    <link>https://example.com/a?id=1&amp;utm_source=feed&amp;fbclid=abc</link>
+    <pubDate>Wed, 10 Jun 2026 18:00:00 GMT</pubDate>
+    <description><![CDATA[<img src=x onerror="alert(1)">Summary text<script>steal(document.cookie)</script> ends here.]]></description>
+  </item>
+
+  <item>
+    <title>javascript: link should be dropped</title>
+    <link>javascript:alert(document.domain)</link>
+    <pubDate>Wed, 10 Jun 2026 18:00:00 GMT</pubDate>
+  </item>
+
+  <item>
+    <title>data: link should be dropped</title>
+    <link>data:text/html,&lt;script&gt;alert(1)&lt;/script&gt;</link>
+    <pubDate>Wed, 10 Jun 2026 18:00:00 GMT</pubDate>
+  </item>
+
+  <item>
+    <title>Undated item is kept without a fake date</title>
+    <link>https://example.com/undated</link>
+  </item>
+
+  <item>
+    <title>Offset timezone item</title>
+    <link>https://example.com/offset</link>
+    <pubDate>Wed, 10 Jun 2026 12:00:00 -0600</pubDate>
+  </item>
+
+  <item>
+    <title>Breakout attempt &lt;/script&gt;&lt;script&gt;alert(1)&lt;/script&gt; in title</title>
+    <link>https://example.com/breakout</link>
+    <pubDate>Wed, 10 Jun 2026 17:00:00 GMT</pubDate>
+  </item>
+
+  <item>
+    <title></title>
+    <link>https://example.com/no-title</link>
+    <pubDate>Wed, 10 Jun 2026 17:00:00 GMT</pubDate>
+  </item>
+
+  <item>
+    <title>Far-future date is treated as undated</title>
+    <link>https://example.com/future</link>
+    <pubDate>Mon, 01 Jan 2099 00:00:00 GMT</pubDate>
+  </item>
+
+  <item>
+    <title>Old item outside the lookback window</title>
+    <link>https://example.com/old</link>
+    <pubDate>Mon, 06 Jan 2020 00:00:00 GMT</pubDate>
+  </item>
+</channel>
+</rss>

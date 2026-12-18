@@ -43,6 +43,7 @@
            border-radius: 5px; padding: 1px 7px; }
   .badge.cat { color: var(--accent); }
   .badge.kw { color: var(--alert); border-color: var(--alert); }
+  .badge.undated { font-style: italic; }
   .summary { color: var(--dim); font-size: 13.5px; margin: 4px 0 0; }
   mark { background: var(--mark); color: #ffe9a8; border-radius: 3px; padding: 0 2px; }
   .dupes { font-size: 12.5px; color: var(--dim); margin-top: 7px; }
@@ -115,7 +116,9 @@ function card(item) {
   const badges = el("div", "badges");
   badges.append(el("span", "badge cat", item.category));
   badges.append(el("span", "badge", item.source));
-  badges.append(el("span", "badge", new Date(item.published).toLocaleString()));
+  badges.append(el("span", "badge" + (item.published ? "" : " undated"),
+    item.published ? new Date(item.published).toLocaleString()
+                   : "date unknown (seen " + new Date(item.fetched_at).toLocaleString() + ")"));
   item.alerts.forEach(k => badges.append(el("span", "badge kw", "⚠ " + k)));
   c.append(badges);
 
