@@ -1,0 +1,89 @@
+# OSINT Aggregator — source configuration
+# Only http/https feed URLs are accepted. Edit freely; the script validates on load.
+
+settings:
+  days_back: 14              # ignore articles older than this
+  max_items_per_source: 40
+  request_timeout: 15        # seconds
+  max_response_bytes: 5242880  # 5 MB cap per feed
+  dedupe_similarity: 0.75    # title token Jaccard threshold
+  output_dir: output
+
+# Watchlist: case-insensitive whole-word/phrase matches flag an article as an ALERT.
+# Add your vendors, products, and org names here.
+keywords:
+  - zero-day
+  - ransomware
+  - supply chain
+  - CVE-2026
+  - actively exploited
+  - Okta
+  - VPN
+  - Microsoft 365
+  - data breach
+
+sources:
+  # ----- News -----
+  - name: BleepingComputer
+    url: https://www.bleepingcomputer.com/feed/
+    category: News
+  - name: The Hacker News
+    url: https://feeds.feedburner.com/TheHackersNews
+    category: News
+  - name: Krebs on Security
+    url: https://krebsonsecurity.com/feed/
+    category: News
+  - name: Dark Reading
+    url: https://www.darkreading.com/rss.xml
+    category: News
+  - name: SecurityWeek
+    url: https://www.securityweek.com/feed/
+    category: News
+  - name: The Record
+    url: https://therecord.media/feed
+    category: News
+  - name: CyberScoop
+    url: https://cyberscoop.com/feed/
+    category: News
+  - name: Help Net Security
+    url: https://www.helpnetsecurity.com/feed/
+    category: News
+  - name: Ars Technica Security
+    url: https://arstechnica.com/security/feed/
+    category: News
+  - name: The Register (Security)
+    url: https://www.theregister.com/security/headlines.atom
+    category: News
+
+  # ----- Advisories -----
+  - name: CISA Advisories
+    url: https://www.cisa.gov/cybersecurity-advisories/all.xml
+    category: Advisories
+  - name: SANS Internet Storm Center
+    url: https://isc.sans.edu/rssfeed.xml
+    category: Advisories
+
+  # ----- Threat Research -----
+  - name: Cisco Talos
+    url: https://blog.talosintelligence.com/rss/
+    category: Threat Research
+  - name: Unit 42 (Palo Alto)
+    url: https://unit42.paloaltonetworks.com/feed/
+    category: Threat Research
+  - name: Microsoft Security Blog
+    url: https://www.microsoft.com/en-us/security/blog/feed/
+    category: Threat Research
+  - name: Securelist (Kaspersky)
+    url: https://securelist.com/feed/
+    category: Threat Research
+  - name: Google GTIG
+    url: https://cloudblog.withgoogle.com/topics/threat-intelligence/rss/
+    category: Threat Research
+
+  # ----- Analysis / Opinion -----
+  - name: Schneier on Security
+    url: https://www.schneier.com/feed/atom/
+    category: Analysis
+  - name: Graham Cluley
+    url: https://grahamcluley.com/feed/
+    category: Analysis

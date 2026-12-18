@@ -1,0 +1,39 @@
+services:
+  fetcher:
+    build: .
+    container_name: osint-fetcher
+    restart: unless-stopped
+    environment:
+      - FETCH_INTERVAL=1800
+    volumes:
+      - ./sources.yaml:/app/sources.yaml:ro
+      - osint-output:/app/output
+    # Hardening
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  web:
+    image: nginx:alpine
+    container_name: osint-web
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"   # change/remove 127.0.0.1 to expose on LAN
+    volumes:
+      - osint-output:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETUID
+      - SETGID
+
+volumes:
+  osint-output:
