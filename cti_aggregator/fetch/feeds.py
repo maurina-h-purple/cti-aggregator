@@ -17,7 +17,6 @@ import requests
 
 from .. import __version__
 from ..config import Settings
-from ..enrich.dedupe import title_tokens
 from ..enrich.sanitize import clean_url, is_http_url, one_line, strip_html
 from ..models import Item
 
@@ -111,7 +110,6 @@ def parse_entries(source: dict, payload: bytes, settings: Settings, cutoff: date
                 published=published,
                 fetched_at=fetched_at,
                 summary=strip_html(str(entry.get("summary", "")))[:400],
-                _tokens=title_tokens(title),
             )
         )
     return items

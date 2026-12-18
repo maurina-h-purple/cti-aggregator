@@ -20,7 +20,6 @@ class Item:
     alerts: list = field(default_factory=list)
     dupes: list = field(default_factory=list)
     id: int | None = None
-    _tokens: frozenset = frozenset()
 
 
 def sort_key(it: Item) -> tuple:

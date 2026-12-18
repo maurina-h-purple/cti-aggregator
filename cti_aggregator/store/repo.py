@@ -10,9 +10,14 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from ..enrich.cves import extract_cves
 from ..enrich.keywords import compile_keywords, match_keywords
 from ..enrich.sanitize import canonical_url
-from ..models import Item, to_db
+from ..enrich.stories import Doc, StoryIndex, best_match, title_tokens
+from ..models import Item, from_db, to_db
+from . import intel as intel_store
+
+ENRICH_VERSION = 1  # bump when CVE/actor extraction logic changes to re-process stored articles
 
 
 def _now() -> str:
@@ -118,14 +123,100 @@ def tag_articles(conn: sqlite3.Connection, article_ids: list | None = None) -> i
     return hits
 
 
+# ---------- enrichment: CVEs, actors, stories ----------
+
+def enrich_pending(conn: sqlite3.Connection, matcher) -> int:
+    """Extract CVEs and match actors for articles not yet processed by this ENRICH_VERSION."""
+    rows = conn.execute(
+        "SELECT id, title, summary FROM articles WHERE enriched_version < ?", (ENRICH_VERSION,)
+    ).fetchall()
+    for row in rows:
+        text = f"{row['title']} {row['summary']}"
+        conn.execute("DELETE FROM article_cves WHERE article_id = ?", (row["id"],))
+        for cve_id in extract_cves(text):
+            intel_store.ensure_cve(conn, cve_id)
+            conn.execute("INSERT OR IGNORE INTO article_cves (article_id, cve_id) VALUES (?, ?)",
+                         (row["id"], cve_id))
+        _match_actors(conn, row["id"], text, matcher)
+        conn.execute("UPDATE articles SET enriched_version = ? WHERE id = ?",
+                     (ENRICH_VERSION, row["id"]))
+    return len(rows)
+
+
+def rematch_all_actors(conn: sqlite3.Connection, matcher) -> int:
+    rows = conn.execute("SELECT id, title, summary FROM articles").fetchall()
+    for row in rows:
+        _match_actors(conn, row["id"], f"{row['title']} {row['summary']}", matcher)
+    return len(rows)
+
+
+def _match_actors(conn, article_id: int, text: str, matcher) -> None:
+    conn.execute("DELETE FROM article_actors WHERE article_id = ?", (article_id,))
+    if matcher is None:
+        return
+    for actor_id, alias in matcher.match(text).items():
+        conn.execute("INSERT INTO article_actors (article_id, actor_id, matched_alias) VALUES (?, ?, ?)",
+                     (article_id, actor_id, alias))
+
+
+def cluster_stories(conn: sqlite3.Connection, window_hours: int, min_similarity: float,
+                    min_shared_words: float, corpus_days: int = 90) -> int:
+    """Assign a story to every article without one. Returns the number of articles clustered."""
+    pending = conn.execute(
+        "SELECT MIN(COALESCE(published_at, fetched_at)) FROM articles WHERE story_id IS NULL"
+    ).fetchone()[0]
+    if pending is None:
+        return 0
+    since = min(from_db(pending), datetime.now(timezone.utc) - timedelta(days=corpus_days))
+    since = since - timedelta(hours=window_hours)
+    rows = conn.execute(
+        "SELECT id, source_id, title, COALESCE(published_at, fetched_at) AS t, story_id"
+        "  FROM articles WHERE COALESCE(published_at, fetched_at) >= ?", (to_db(since),)
+    ).fetchall()
+    cves = {}
+    for r in conn.execute("SELECT article_id, cve_id FROM article_cves"):
+        cves.setdefault(r[0], set()).add(r[1])
+    docs = [Doc(r["id"], r["source_id"], from_db(r["t"]), title_tokens(r["title"]),
+                frozenset(cves.get(r["id"], ())), r["story_id"]) for r in rows]
+    index = StoryIndex.build(docs)
+    window = window_hours * 3600
+    done = 0
+    for doc in index.docs:  # oldest first, so stories grow in time order
+        if doc.story_id is not None:
+            continue
+        story_id = best_match(index, doc, window, min_similarity, min_shared_words)
+        when = to_db(doc.when)
+        if story_id is None:
+            cur = conn.execute("INSERT INTO stories (first_seen, last_seen, article_count)"
+                               " VALUES (?, ?, 1)", (when, when))
+            story_id = int(cur.lastrowid)
+        else:
+            conn.execute("UPDATE stories SET article_count = article_count + 1,"
+                         " first_seen = MIN(first_seen, ?), last_seen = MAX(last_seen, ?)"
+                         " WHERE id = ?", (when, when, story_id))
+        conn.execute("UPDATE articles SET story_id = ? WHERE id = ?", (story_id, doc.id))
+        doc.story_id = story_id
+        done += 1
+    return done
+
+
 # ---------- maintenance ----------
 
 def prune(conn: sqlite3.Connection, retention_days: int) -> int:
     """Delete articles and run logs older than the retention window. Returns articles deleted."""
     cutoff = to_db(datetime.now(timezone.utc) - timedelta(days=retention_days))
     cur = conn.execute("DELETE FROM articles WHERE COALESCE(published_at, fetched_at) < ?", (cutoff,))
+    deleted = cur.rowcount
     conn.execute("DELETE FROM fetch_runs WHERE started_at < ?", (cutoff,))
-    return cur.rowcount
+    if deleted:
+        conn.execute("DELETE FROM stories WHERE id NOT IN"
+                     " (SELECT story_id FROM articles WHERE story_id IS NOT NULL)")
+        conn.execute("UPDATE stories SET article_count ="
+                     " (SELECT COUNT(*) FROM articles WHERE story_id = stories.id)")
+    # CVEs no longer mentioned anywhere and not in KEV.
+    conn.execute("DELETE FROM cves WHERE kev_date_added IS NULL AND first_seen < ?"
+                 " AND cve_id NOT IN (SELECT cve_id FROM article_cves)", (cutoff,))
+    return deleted
 
 
 def backup(conn: sqlite3.Connection, backup_dir: Path, keep_daily: int = 7, keep_weekly: int = 4) -> Path:

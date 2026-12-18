@@ -1,0 +1,14 @@
+{"resultsPerPage": 1, "startIndex": 0, "totalResults": 1, "format": "NVD_CVE", "version": "2.0",
+ "vulnerabilities": [{"cve": {
+   "id": "CVE-2026-1111", "sourceIdentifier": "cna@example.com", "published": "2026-12-10T17:15:23.733",
+   "vulnStatus": "Analyzed",
+   "descriptions": [{"lang": "es", "value": "Descripción"}, {"lang": "en", "value": "Acme Gateway allows remote code execution."}],
+   "metrics": {
+     "cvssMetricV31": [
+       {"source": "cna@example.com", "type": "Secondary", "cvssData": {"version": "3.1", "baseScore": 8.1, "baseSeverity": "HIGH"}},
+       {"source": "nvd@nist.gov", "type": "Primary", "cvssData": {"version": "3.1", "baseScore": 9.8, "baseSeverity": "CRITICAL"}}
+     ],
+     "cvssMetricV2": [{"source": "nvd@nist.gov", "type": "Primary", "cvssData": {"version": "2.0", "baseScore": 10.0}, "baseSeverity": "HIGH"}]
+   },
+   "weaknesses": [{"source": "nvd@nist.gov", "type": "Primary", "description": [{"lang": "en", "value": "NVD-CWE-noinfo"}, {"lang": "en", "value": "CWE-78"}]}]
+ }}]}

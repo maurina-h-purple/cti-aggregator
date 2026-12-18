@@ -6,11 +6,25 @@ settings:
   max_items_per_source: 40
   request_timeout: 15        # seconds
   max_response_bytes: 5242880  # 5 MB cap per feed
-  dedupe_similarity: 0.75    # title token Jaccard threshold (replaced by story clustering in Phase 2)
   retention_days: 365        # articles older than this are pruned from the database
   data_dir: data             # SQLite database + backups (relative to the project folder)
   output_dir: output         # generated site
   log_dir: logs              # rotating run logs
+
+# Threat-intel enrichment. Everything here is optional; values shown are the defaults.
+# The NVD API key is NOT stored here: run `python -m cti_aggregator set-nvd-key`.
+intel:
+  kev_refresh_hours: 3           # CISA KEV catalog (conditional download, usually "unchanged")
+  epss_refresh_hours: 24         # FIRST EPSS scores for CVEs in the news + recent KEV entries
+  epss_kev_days: 90              # also score KEV entries added in the last N days
+  actors_refresh_hours: 168      # MISP threat-actor + MITRE ATT&CK group catalogs (weekly)
+  nvd_max_lookups_per_run: 30    # NVD CVSS lookups per run (6.5 s apart without a key, 0.7 s with)
+  nvd_recheck_unscored_hours: 24 # retry CVEs NVD hasn't scored yet
+  nvd_recheck_scored_days: 30
+  story_window_hours: 72         # articles this far apart can still be the same story
+  story_min_similarity: 0.45     # headline similarity needed to group (0-1)
+  story_min_shared_words: 1.5    # ...and at least this many "rare words" in common
+  overrides_file: actor_overrides.yaml
 
 # Watchlist: case-insensitive whole-word/phrase matches flag an article as an ALERT.
 # Add your vendors, products, and org names here.

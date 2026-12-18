@@ -31,11 +31,12 @@ def _sources(conn, names=("Alpha", "Beta")):
 
 
 def test_migrations_apply_once_and_set_pragmas(conn, tmp_path):
-    assert db.schema_version(conn) == 1
-    assert db.migrate(conn) == 1  # idempotent
+    assert db.schema_version(conn) == 2
+    assert db.migrate(conn) == 2  # idempotent
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"sources", "fetch_runs", "fetch_run_sources", "articles", "keywords",
-            "article_keywords", "schema_version"} <= tables
+            "article_keywords", "schema_version", "stories", "cves", "article_cves",
+            "actors", "actor_aliases", "article_actors", "intel_sources"} <= tables
     assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
 

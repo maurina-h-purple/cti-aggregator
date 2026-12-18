@@ -1,17 +1,22 @@
 """Command-line entry point.
 
-  python -m cti_aggregator run       fetch feeds -> store -> tag -> prune -> render (default)
-  python -m cti_aggregator rebuild   re-render the site from the database (no network)
-  python -m cti_aggregator retag     recompute watchlist hits for every stored article
-  python -m cti_aggregator prune     delete data older than retention_days
-  python -m cti_aggregator backup    online SQLite backup to data/backups (7 daily + 4 weekly)
-  python -m cti_aggregator stats     print database statistics
+  python -m cti_aggregator run            fetch feeds + intel -> store -> enrich -> prune -> render (default)
+  python -m cti_aggregator intel          refresh KEV, EPSS, NVD and actor data now (ignores intervals)
+  python -m cti_aggregator rebuild        re-render the site from the database (no network)
+  python -m cti_aggregator retag          recompute watchlist hits for every stored article
+  python -m cti_aggregator reprocess      redo CVE/actor extraction and story grouping for all articles
+  python -m cti_aggregator prune          delete data older than retention_days
+  python -m cti_aggregator backup         online SQLite backup to data/backups (7 daily + 4 weekly)
+  python -m cti_aggregator stats          print database statistics
+  python -m cti_aggregator set-nvd-key    store the NVD API key in Windows Credential Manager (prompted)
+  python -m cti_aggregator clear-nvd-key  remove the stored NVD API key
 """
 
 from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import getpass
 import json
 import logging
 import sys
@@ -19,12 +24,16 @@ from datetime import datetime, timedelta, timezone
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+from . import credentials
 from .analytics import queries
 from .config import Config, load_config
+from .enrich.actors import ActorMatcher
 from .enrich.sanitize import one_line
-from .fetch import feeds
+from .fetch import actors as actor_fetch
+from .fetch import epss, feeds, kev, nvd
 from .render.static import render_site
 from .store import db, repo
+from .store import intel as intel_store
 
 log = logging.getLogger("cti_aggregator")
 
@@ -49,6 +58,46 @@ def open_db(cfg: Config):
     conn = db.connect(cfg.settings.db_path)
     db.migrate(conn)
     return conn
+
+
+def _safely(label: str, fn, *args, **kwargs):
+    """Intel steps must never break the news run: log and carry on."""
+    try:
+        return fn(*args, **kwargs)
+    except Exception:
+        log.exception("%s failed", label)
+        return None
+
+
+def _matcher(conn) -> ActorMatcher | None:
+    rows = intel_store.load_aliases(conn)
+    return ActorMatcher(rows) if rows else None
+
+
+def refresh_reference_data(conn, cfg: Config, force: bool = False) -> bool:
+    """Actors + KEV (needed before enrichment). Returns True if the actor catalog changed."""
+    changed = _safely("Actor catalog refresh", actor_fetch.refresh_actors, conn, cfg.intel,
+                      cfg.settings.data_dir / "cache", force)
+    _safely("KEV refresh", kev.refresh_kev, conn, cfg.intel, force)
+    return bool(changed)
+
+
+def enrich(conn, cfg: Config, actors_changed: bool, rematch_all: bool = False) -> dict:
+    i = cfg.intel
+    with db.transaction(conn):
+        matcher = _matcher(conn)
+        rematched = repo.rematch_all_actors(conn, matcher) if (actors_changed or rematch_all) else 0
+        enriched = repo.enrich_pending(conn, matcher)
+        clustered = repo.cluster_stories(conn, i.story_window_hours, i.story_min_similarity,
+                                         i.story_min_shared_words)
+    return {"enriched": enriched, "clustered": clustered, "rematched": rematched}
+
+
+def refresh_scores(conn, cfg: Config, force: bool = False) -> None:
+    """EPSS + NVD for CVEs found during enrichment."""
+    _safely("EPSS refresh", epss.refresh_epss, conn, cfg.intel, force)
+    key = credentials.get_nvd_key()
+    _safely("NVD lookups", nvd.refresh_nvd, conn, cfg.intel, key)
 
 
 def cmd_run(cfg: Config) -> int:
@@ -84,6 +133,10 @@ def cmd_run(cfg: Config) -> int:
                     new_ids += ids
                     log.info("ok      %-28s %3d items, %3d new", name, len(items), len(ids))
 
+            actors_changed = refresh_reference_data(conn, cfg)
+            stats = enrich(conn, cfg, actors_changed)
+            refresh_scores(conn, cfg)
+
             with db.transaction(conn):
                 hits = repo.tag_articles(conn, None if keywords_changed else new_ids)
                 pruned = repo.prune(conn, s.retention_days)
@@ -97,13 +150,60 @@ def cmd_run(cfg: Config) -> int:
         if keywords_changed:
             log.info("Watchlist changed: retagged all stored articles")
         page = render_site(conn, cfg)
-        stats = queries.database_stats(conn)
-        log.info("Done: %d/%d sources ok, %d new articles, %d watchlist hits, %d pruned; "
-                 "%d articles stored -> %s", ok_count, len(cfg.sources), len(new_ids),
-                 hits, pruned, stats["articles"], page)
+        totals = queries.database_stats(conn)
+        log.info("Done: %d/%d sources ok, %d new articles, %d enriched, %d grouped into stories, "
+                 "%d watchlist hits, %d pruned; %d articles in %d stories -> %s",
+                 ok_count, len(cfg.sources), len(new_ids), stats["enriched"], stats["clustered"],
+                 hits, pruned, totals["articles"], totals["stories"], page)
         return 0 if ok_count else 1
     finally:
         conn.close()
+
+
+def cmd_intel(cfg: Config) -> int:
+    feeds.use_os_trust_store()
+    conn = open_db(cfg)
+    try:
+        actors_changed = refresh_reference_data(conn, cfg, force=True)
+        enrich(conn, cfg, actors_changed)
+        refresh_scores(conn, cfg, force=True)
+        render_site(conn, cfg)
+        for row in queries.intel_status(conn):
+            log.info("%-40s last success %s, items %s%s", row["name"], row["last_success"],
+                     row["items"], f", last error: {row['last_error']}" if row["last_error"] else "")
+    finally:
+        conn.close()
+    return 0
+
+
+def cmd_reprocess(cfg: Config) -> int:
+    conn = open_db(cfg)
+    try:
+        with db.transaction(conn):
+            conn.execute("UPDATE articles SET enriched_version = 0, story_id = NULL")
+            conn.execute("DELETE FROM stories")
+        stats = enrich(conn, cfg, actors_changed=False, rematch_all=True)
+        log.info("Reprocessed %d articles into stories", stats["clustered"])
+        render_site(conn, cfg)
+    finally:
+        conn.close()
+    return 0
+
+
+def cmd_set_nvd_key(cfg: Config) -> int:
+    value = getpass.getpass("NVD API key (input hidden): ").strip()
+    try:
+        credentials.set_nvd_key(value)
+    except ValueError as exc:
+        print(exc)
+        return 1
+    print("Stored in the OS credential store. It will be used from the next run.")
+    return 0
+
+
+def cmd_clear_nvd_key(cfg: Config) -> int:
+    print("Removed." if credentials.clear_nvd_key() else "No stored key found.")
+    return 0
 
 
 def cmd_rebuild(cfg: Config) -> int:
@@ -152,16 +252,21 @@ def cmd_stats(cfg: Config) -> int:
     conn = open_db(cfg)
     try:
         out = {"database": str(cfg.settings.db_path), **queries.database_stats(conn),
+               "nvd_api_key_configured": credentials.get_nvd_key() is not None,
                "latest_run": queries.latest_run(conn),
-               "watchlist_hits_14d": queries.watchlist_hits(conn, 14)}
+               "watchlist_hits_14d": queries.watchlist_hits(conn, 14),
+               "top_cves_30d": queries.critical_cves(conn, 30, 5),
+               "top_actors_30d": queries.top_actors(conn, 30, 5),
+               "intel_sources": queries.intel_status(conn)}
         print(json.dumps(out, indent=2))
     finally:
         conn.close()
     return 0
 
 
-COMMANDS = {"run": cmd_run, "rebuild": cmd_rebuild, "retag": cmd_retag,
-            "prune": cmd_prune, "backup": cmd_backup, "stats": cmd_stats}
+COMMANDS = {"run": cmd_run, "intel": cmd_intel, "rebuild": cmd_rebuild, "retag": cmd_retag,
+            "reprocess": cmd_reprocess, "prune": cmd_prune, "backup": cmd_backup,
+            "stats": cmd_stats, "set-nvd-key": cmd_set_nvd_key, "clear-nvd-key": cmd_clear_nvd_key}
 
 
 def main(argv: list | None = None) -> int:

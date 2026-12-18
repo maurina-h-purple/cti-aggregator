@@ -15,11 +15,15 @@ from pathlib import Path
 
 from ..analytics import queries
 from ..config import ROOT, Config
-from ..enrich.dedupe import dedupe, title_tokens
-from ..models import Item, from_db, sort_key, to_iso
+from ..models import from_db, to_iso
 
 TEMPLATE = ROOT / "web" / "index.html"
 PLACEHOLDER = "/*__DATA__*/null"
+ATTRIBUTION = (
+    "This product uses the NVD API but is not endorsed or certified by the NVD. "
+    "Known Exploited Vulnerabilities: CISA. EPSS scores: FIRST.org. "
+    "Threat-actor data: MISP galaxy (incl. MITRE ATT&CK\u00ae groups)."
+)
 
 
 def _atomic_write(path: Path, text: str) -> None:
@@ -40,17 +44,44 @@ def embed_json(data: dict) -> str:
     return json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
 
 
+def _cve_badge(d: dict) -> dict:
+    return {
+        "id": d["cve_id"],
+        "cvss": d["cvss_score"],
+        "severity": d["cvss_severity"],
+        "epss": d["epss"],
+        "kev": d["kev_date_added"] is not None,
+        "ransomware": bool(d["kev_ransomware"]),
+    }
+
+
 def build_page_data(conn: sqlite3.Connection, cfg: Config) -> dict:
-    s = cfg.settings
-    items = []
-    for row in queries.latest_articles(conn, days=s.days_back):
-        items.append(Item(
-            id=row["id"], title=row["title"], url=row["url"], source=row["source"],
-            category=row["category"], published=from_db(row["published_at"]),
-            fetched_at=from_db(row["fetched_at"]), summary=row["summary"],
-            alerts=row["keywords"], _tokens=title_tokens(row["title"]),
-        ))
-    items = sorted(dedupe(items, s.dedupe_similarity), key=sort_key, reverse=True)
+    """One card per story: the newest article, with the other outlets as 'also covered by'."""
+    rows = queries.latest_articles(conn, days=cfg.settings.days_back)
+    details = queries.cve_details(conn, (c for r in rows for c in r["cves"]))
+    cards, by_story = [], {}
+    for r in rows:  # newest first
+        key = r["story_id"] if r["story_id"] is not None else f"a{r['id']}"
+        if key in by_story:
+            card = by_story[key]
+            card["dupes"].append({"source": r["source"], "url": r["url"], "title": r["title"]})
+            card["alerts"] = sorted(set(card["alerts"]) | set(r["keywords"]))
+            card["actors"] = sorted(set(card["actors"]) | set(r["actors"]))
+            for c in r["cves"]:
+                if c not in card["_cves"]:
+                    card["_cves"].append(c)
+            continue
+        card = {
+            "title": r["title"], "url": r["url"], "source": r["source"], "category": r["category"],
+            "published": to_iso(from_db(r["published_at"])),
+            "fetched_at": to_iso(from_db(r["fetched_at"])),
+            "summary": r["summary"], "alerts": list(r["keywords"]), "actors": list(r["actors"]),
+            "dupes": [], "_cves": list(r["cves"]),
+        }
+        by_story[key] = card
+        cards.append(card)
+    for card in cards:
+        card["cves"] = [_cve_badge(details[c]) for c in card.pop("_cves") if c in details]
     statuses = [
         {"name": h["name"], "ok": bool(h["ok"]), "error": h["error"],
          "count": h["items_seen"] or 0, "new": h["items_new"] or 0}
@@ -61,15 +92,8 @@ def build_page_data(conn: sqlite3.Connection, cfg: Config) -> dict:
         "keywords": list(cfg.keywords),
         "sources": statuses,
         "stats": queries.database_stats(conn),
-        "items": [
-            {
-                "title": it.title, "url": it.url, "source": it.source,
-                "category": it.category, "published": to_iso(it.published),
-                "fetched_at": to_iso(it.fetched_at), "summary": it.summary,
-                "alerts": it.alerts, "dupes": it.dupes,
-            }
-            for it in items
-        ],
+        "attribution": ATTRIBUTION,
+        "items": cards,
     }
 
 

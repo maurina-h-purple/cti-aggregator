@@ -9,14 +9,13 @@ import yaml
 
 from conftest import FIXTURES, ROOT
 from cti_aggregator.config import Settings, load_config
-from cti_aggregator.enrich import dedupe as dd
 from cti_aggregator.enrich.keywords import tag_keywords
 from cti_aggregator.enrich.sanitize import one_line, strip_html
 from cti_aggregator.fetch import feeds
 from cti_aggregator.models import Item, sort_key
 
 SETTINGS = Settings(days_back=14, max_items_per_source=40, request_timeout=5,
-                    max_response_bytes=1024, dedupe_similarity=0.75, retention_days=365,
+                    max_response_bytes=1024, retention_days=365,
                     data_dir=ROOT, output_dir=ROOT, log_dir=ROOT)
 SOURCE = {"name": "Hostile", "url": "https://example.com/feed", "category": "News"}
 CUTOFF = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -134,12 +133,12 @@ def test_fetch_enforces_size_cap_and_keeps_tls_verification(monkeypatch):
     assert seen["timeout"] == SETTINGS.request_timeout
 
 
-# ---------- keywords & display dedupe ----------
+# ---------- keywords ----------
 
 def _item(title, url="https://e.com/x", source="S"):
     now = datetime.now(timezone.utc)
     return Item(title=title, url=url, source=source, category="News", published=now,
-                fetched_at=now, summary="", _tokens=dd.title_tokens(title))
+                fetched_at=now, summary="")
 
 
 def test_keyword_matching_boundaries():
@@ -147,12 +146,6 @@ def test_keyword_matching_boundaries():
            _item("Oktapus campaign"), _item("Okta breach")]
     tag_keywords(its, ["CVE-2026", "Okta"])
     assert [i.alerts for i in its] == [["CVE-2026"], [], [], ["Okta"]]
-
-
-def test_dedupe_merges_same_canonical_url():
-    out = dd.dedupe([_item("Story", url="https://e.com/s?utm_source=x", source="A"),
-                     _item("Story", url="https://E.com/s#frag", source="B")], 0.75)
-    assert len(out) == 1 and len(out[0].dupes) == 1
 
 
 # ---------- config ----------
@@ -177,7 +170,7 @@ def test_config_refuses_yaml_object_tags(tmp_path):
 
 
 @pytest.mark.parametrize("key,value", [("max_response_bytes", 10**10), ("request_timeout", 0),
-                                       ("retention_days", 1), ("dedupe_similarity", 2)])
+                                       ("retention_days", 1), ("max_items_per_source", 0)])
 def test_config_rejects_out_of_range_settings(tmp_path, key, value):
     cfg = tmp_path / "sources.yaml"
     cfg.write_text(yaml.safe_dump({"settings": {key: value},

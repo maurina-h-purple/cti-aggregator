@@ -1,0 +1,56 @@
+# Threat-actor matching overrides. Applied on top of the MISP galaxy catalogs.
+# Changes take effect on the next run (all stored articles are re-matched).
+#
+# How matching works:
+#   - Distinctive aliases (digits like APT28, CamelCase like OilRig, multi-word like
+#     "Fancy Bear") always match.
+#   - Single plain words ("Silence", "Cobalt") only match when capitalized AND the
+#     article also mentions threat-actor context ("group", "APT", "hackers", ...).
+
+# Single-word names distinctive enough to match without context.
+trusted_aliases:
+  - Agrius
+  - Andariel
+  - Anunak
+  - Bluenoroff
+  - Carbanak
+  - COLDRIVER
+  - Crambus
+  - Evilnum
+  - Gamaredon
+  - Gelsemium
+  - HAFNIUM
+  - Higaisa
+  - Kimsuky
+  - LAPSUS$
+  - LYCEUM
+  - Molerats
+  - Naikon
+  - Nobelium
+  - Oktapus
+  - Sandworm
+  - Sednit
+  - Seedworm
+  - Shuckworm
+  - Sofacy
+  - Turla
+  - Uroburos
+  - Winnti
+  - Xenotime
+
+# Aliases that should never match (too generic / collide with everyday names).
+ignored_aliases:
+  - Alibaba
+  - Frankenstein
+  - GOP
+  - LEAD
+  - Popeye
+  - Superman
+  - UPS
+
+# Actors missing from the MISP catalogs. Example:
+# extra_actors:
+#   - name: Emperador
+#     aliases: [Emperador ransomware]
+#     description: Ransomware group first reported December 2026.
+extra_actors: []

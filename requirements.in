@@ -1,6 +1,8 @@
-# Direct dependencies. Edit here, then regenerate the hashed lock file:
-#   pip-compile --generate-hashes --allow-unsafe --strip-extras -o requirements.txt requirements.in
+# Direct runtime dependencies. Edit here, then regenerate the hash-locked file
+# (one lock for Windows and Linux, Python 3.10+):
+#   uv pip compile --universal --python-version 3.10 --generate-hashes -o requirements.txt requirements.in
 feedparser==6.0.14
 requests==2.34.2
 PyYAML==6.0.5
 truststore==0.10.5
+keyring==25.7.0

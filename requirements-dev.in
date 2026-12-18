@@ -1,6 +1,4 @@
 # Test-only dependencies (constrained to the runtime lock).
-#   pip-compile --generate-hashes --allow-unsafe --strip-extras -o requirements-dev.txt requirements-dev.in
+#   uv pip compile --universal --python-version 3.10 --generate-hashes -o requirements-dev.txt requirements-dev.in
 -c requirements.txt
 pytest==9.2.0
-# Windows-only dependency of pytest; pinned so hash-checked installs work on Windows.
-colorama==0.4.6

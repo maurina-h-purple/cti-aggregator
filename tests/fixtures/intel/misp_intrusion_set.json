@@ -1,0 +1,5 @@
+{"name": "Intrusion Set", "type": "mitre-intrusion-set", "uuid": "m", "values": [
+  {"value": "APT28 - G0007", "uuid": "m1", "meta": {"external_id": "G0007", "synonyms": ["APT28", "IRON TWILIGHT", "Forest Blizzard"]}},
+  {"value": "Turla - G0010", "uuid": "m2", "meta": {"external_id": "G0010", "synonyms": ["Turla", "Snake", "Secret Blizzard"]}},
+  {"value": "Volt Typhoon - G1017", "uuid": "m3", "meta": {"external_id": "G1017", "synonyms": ["Volt Typhoon", "BRONZE SILHOUETTE"]}}
+]}

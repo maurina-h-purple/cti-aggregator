@@ -1,0 +1,14 @@
+{"name": "Threat Actor", "type": "threat-actor", "uuid": "t", "values": [
+  {"value": "APT28", "uuid": "a1", "description": "Russian military intelligence group.",
+   "meta": {"country": "RU", "synonyms": ["Fancy Bear", "Sofacy", "Sednit", "STRONTIUM", "Pawn Storm"]}},
+  {"value": "Silence", "uuid": "a2", "meta": {"synonyms": ["Silence Group", "Whisper Spider"]}},
+  {"value": "Cobalt Group", "uuid": "a3", "meta": {"synonyms": ["Cobalt", "Gold Kingswood"]}},
+  {"value": "Energetic Bear", "uuid": "a4", "meta": {"country": "RU", "synonyms": ["Dragonfly", "CASTLE", "Crouching Yeti"]}},
+  {"value": "OilRig", "uuid": "a5", "meta": {"country": "IR", "synonyms": ["APT34", "Helix Kitten"]}},
+  {"value": "Shared Alias One", "uuid": "a6", "meta": {"synonyms": ["Twinname"]}},
+  {"value": "Shared Alias Two", "uuid": "a7", "meta": {"synonyms": ["Twinname"]}},
+  {"value": "UPS", "uuid": "a8", "meta": {"synonyms": ["GOP"]}},
+  {"value": "", "uuid": "bad1"},
+  "garbage",
+  {"value": "<img src=x onerror=alert(1)> Group", "uuid": "a9", "meta": {"country": "not-a-country", "synonyms": [42, null]}}
+]}

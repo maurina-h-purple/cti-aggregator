@@ -28,6 +28,24 @@ def rss(items, title="Test feed") -> bytes:
     return "".join(parts).encode("utf-8")
 
 
+@pytest.fixture(autouse=True)
+def no_network_or_real_secrets(monkeypatch):
+    """Safety net for every test: intel downloads fail as 'offline' and the real
+    credential store is never read. Tests that need intel data override get_json."""
+    from cti_aggregator import credentials
+    from cti_aggregator.fetch import actors, epss, kev, nvd
+    from cti_aggregator.fetch.http import FetchError
+
+    def offline(*args, **kwargs):
+        raise FetchError("offline (test)")
+
+    for mod in (actors, epss, kev, nvd):
+        monkeypatch.setattr(mod, "get_json", offline)
+    monkeypatch.setattr(credentials, "get_nvd_key", lambda: None)
+    monkeypatch.delenv("NVD_API_KEY", raising=False)
+    monkeypatch.delenv("NVD_API_KEY_FILE", raising=False)
+
+
 @pytest.fixture
 def now():
     return datetime.now(timezone.utc).replace(microsecond=0)

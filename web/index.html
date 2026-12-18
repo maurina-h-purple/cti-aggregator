@@ -8,7 +8,7 @@
 <meta http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
 <meta name="referrer" content="no-referrer">
-<title>OSINT Feed</title>
+<title>CTI Feed</title>
 <style>
   :root {
     --bg: #0e1117; --panel: #161b24; --panel2: #1c2330; --border: #2a3240;
@@ -44,6 +44,12 @@
   .badge.cat { color: var(--accent); }
   .badge.kw { color: var(--alert); border-color: var(--alert); }
   .badge.undated { font-style: italic; }
+  .badge.cve { color: var(--text); text-decoration: none; font-family: ui-monospace, Consolas, monospace; }
+  .badge.cve.high { border-color: #d29922; }
+  .badge.cve.critical { border-color: var(--alert); }
+  .badge.cve.kev { background: #3a1d1d; border-color: var(--alert); color: #ffb3b3; }
+  .badge.actor { color: #c9a7ff; border-color: #6b4fa3; }
+  footer.attribution { margin: 18px 0 30px; font-size: 11.5px; color: var(--dim); }
   .summary { color: var(--dim); font-size: 13.5px; margin: 4px 0 0; }
   mark { background: var(--mark); color: #ffe9a8; border-radius: 3px; padding: 0 2px; }
   .dupes { font-size: 12.5px; color: var(--dim); margin-top: 7px; }
@@ -55,10 +61,10 @@
 </head>
 <body>
 <header>
-  <h1><span>OSINT</span> Feed</h1>
+  <h1><span>CTI</span> Feed</h1>
   <div class="meta" id="meta"></div>
   <div class="controls">
-    <input type="search" id="q" placeholder="Search title, summary, source…" autocomplete="off">
+    <input type="search" id="q" placeholder="Search title, summary, source, CVE, actor…" autocomplete="off">
     <select id="srcSel"><option value="">All sources</option></select>
     <span id="cats"></span>
     <button class="chip alert-toggle" id="alertsOnly" type="button">⚠ Alerts only</button>
@@ -68,6 +74,7 @@
   <div id="list"></div>
   <div class="empty" id="empty" hidden>No articles match.</div>
   <details class="status"><summary>Source status</summary><ul id="status"></ul></details>
+  <footer class="attribution" id="attribution"></footer>
 </main>
 
 <script>
@@ -103,6 +110,21 @@ function highlighted(text, terms) {
   return frag;
 }
 
+/* CVE badge: ID + CVSS + KEV + EPSS, linking to the NVD detail page. */
+const CVE_ID = /^CVE-\d{4}-\d{4,7}$/;
+function cveBadge(v) {
+  const parts = [v.id];
+  if (typeof v.cvss === "number") parts.push(v.cvss.toFixed(1) + (v.severity ? " " + v.severity : ""));
+  if (v.kev) parts.push(v.ransomware ? "KEV · ransomware" : "KEV");
+  if (typeof v.epss === "number") parts.push("EPSS " + Math.round(v.epss * 100) + "%");
+  const sev = (v.severity || "").toLowerCase();
+  const a = el("a", "badge cve" + (v.kev ? " kev" : "") +
+               (sev === "critical" || sev === "high" ? " " + sev : ""), parts.join(" · "));
+  const href = CVE_ID.test(v.id) ? safeHref("https://nvd.nist.gov/vuln/detail/" + v.id) : null;
+  if (href) { a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer"; }
+  return a;
+}
+
 const state = { q: "", cat: "", src: "", alertsOnly: false };
 
 function card(item) {
@@ -120,6 +142,8 @@ function card(item) {
     item.published ? new Date(item.published).toLocaleString()
                    : "date unknown (seen " + new Date(item.fetched_at).toLocaleString() + ")"));
   item.alerts.forEach(k => badges.append(el("span", "badge kw", "⚠ " + k)));
+  (item.actors || []).forEach(a => badges.append(el("span", "badge actor", "◆ " + a)));
+  (item.cves || []).forEach(v => badges.append(cveBadge(v)));
   c.append(badges);
 
   if (item.summary) {
@@ -150,7 +174,9 @@ function apply() {
     if (state.cat && it.category !== state.cat) continue;
     if (state.src && it.source !== state.src) continue;
     if (state.alertsOnly && !it.alerts.length) continue;
-    if (q && !(it.title + " " + it.summary + " " + it.source).toLowerCase().includes(q)) continue;
+    const hay = [it.title, it.summary, it.source, ...(it.actors || []),
+                 ...(it.cves || []).map(v => v.id)].join(" ").toLowerCase();
+    if (q && !hay.includes(q)) continue;
     list.append(card(it));
     if (++shown >= 400) break;
   }
@@ -160,7 +186,7 @@ function apply() {
 function init() {
   const alerts = DATA.items.filter(i => i.alerts.length).length;
   document.getElementById("meta").textContent =
-    DATA.items.length + " articles · " + alerts + " alerts · generated " +
+    DATA.items.length + " stories · " + alerts + " alerts · generated " +
     new Date(DATA.generated_at).toLocaleString();
 
   const cats = [...new Set(DATA.items.map(i => i.category))].sort();
@@ -196,6 +222,7 @@ function init() {
     apply();
   });
 
+  document.getElementById("attribution").textContent = DATA.attribution || "";
   const ul = document.getElementById("status");
   DATA.sources.forEach(s => {
     ul.append(el("li", s.ok ? "" : "fail",

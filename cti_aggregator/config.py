@@ -2,8 +2,8 @@
 
 The config file is trusted-but-verified: it is loaded with yaml.safe_load (no
 object construction), every numeric setting is range-checked, and only
-http/https source URLs are accepted. Secrets never live here (see plan:
-Windows Credential Manager via keyring, added in Phase 2).
+http/https source URLs are accepted. Secrets never live here: the NVD API key is kept in
+Windows Credential Manager (see credentials.py).
 """
 
 from __future__ import annotations
@@ -27,7 +27,6 @@ class Settings:
     max_items_per_source: int
     request_timeout: int
     max_response_bytes: int
-    dedupe_similarity: float
     retention_days: int
     data_dir: Path
     output_dir: Path
@@ -43,10 +42,45 @@ class Settings:
 
 
 @dataclass(frozen=True)
+class Intel:
+    """Threat-intel reference data and enrichment tuning (sources.yaml `intel:` block)."""
+
+    kev_url: str
+    epss_url: str
+    nvd_url: str
+    actor_urls: tuple
+    kev_refresh_hours: int
+    epss_refresh_hours: int
+    actors_refresh_hours: int
+    epss_kev_days: int
+    nvd_max_lookups_per_run: int
+    nvd_recheck_unscored_hours: int
+    nvd_recheck_scored_days: int
+    request_timeout: int
+    max_bytes: int
+    story_window_hours: int
+    story_min_similarity: float
+    story_min_shared_words: float
+    overrides_path: Path
+
+
+INTEL_DEFAULTS = {
+    "kev_url": "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
+    "epss_url": "https://api.first.org/data/v1/epss",
+    "nvd_url": "https://services.nvd.nist.gov/rest/json/cves/2.0",
+    "actor_urls": [
+        "https://raw.githubusercontent.com/MISP/misp-galaxy/main/clusters/threat-actor.json",
+        "https://raw.githubusercontent.com/MISP/misp-galaxy/main/clusters/mitre-intrusion-set.json",
+    ],
+}
+
+
+@dataclass(frozen=True)
 class Config:
     settings: Settings
     keywords: tuple
     sources: tuple  # of dicts: name, url, category
+    intel: Intel
 
 
 def _bounded(raw: dict, key: str, default, lo, hi, cast):
@@ -76,7 +110,6 @@ def load_config(path: Path | None = None) -> Config:
         max_items_per_source=_bounded(raw, "max_items_per_source", 40, 1, 500, int),
         request_timeout=_bounded(raw, "request_timeout", 15, 1, 120, int),
         max_response_bytes=_bounded(raw, "max_response_bytes", 5 * 1024 * 1024, 1024, 50 * 1024 * 1024, int),
-        dedupe_similarity=_bounded(raw, "dedupe_similarity", 0.75, 0.0, 1.0, float),
         retention_days=_bounded(raw, "retention_days", 365, 7, 3650, int),
         data_dir=_directory(raw, "data_dir", "data"),
         output_dir=_directory(raw, "output_dir", "output"),
@@ -106,4 +139,39 @@ def load_config(path: Path | None = None) -> Config:
         seen.add(name.lower())
         sources.append({"name": name[:100], "url": url, "category": category[:50]})
 
-    return Config(settings=settings, keywords=tuple(keywords), sources=tuple(sources))
+    return Config(settings=settings, keywords=tuple(keywords), sources=tuple(sources),
+                  intel=_load_intel(cfg.get("intel") or {}))
+
+
+def _https_url(value, key: str) -> str:
+    url = str(value).strip()
+    if not url.lower().startswith("https://"):
+        raise ValueError(f"intel.{key} must be an https:// URL, got {url!r}")
+    return url
+
+
+def _load_intel(raw: dict) -> Intel:
+    if not isinstance(raw, dict):
+        raise ValueError("'intel' must be a mapping")
+    urls = raw.get("actor_urls", INTEL_DEFAULTS["actor_urls"])
+    if not isinstance(urls, list):
+        raise ValueError("intel.actor_urls must be a list")
+    return Intel(
+        kev_url=_https_url(raw.get("kev_url", INTEL_DEFAULTS["kev_url"]), "kev_url"),
+        epss_url=_https_url(raw.get("epss_url", INTEL_DEFAULTS["epss_url"]), "epss_url"),
+        nvd_url=_https_url(raw.get("nvd_url", INTEL_DEFAULTS["nvd_url"]), "nvd_url"),
+        actor_urls=tuple(_https_url(u, "actor_urls") for u in urls),
+        kev_refresh_hours=_bounded(raw, "kev_refresh_hours", 3, 1, 168, int),
+        epss_refresh_hours=_bounded(raw, "epss_refresh_hours", 24, 6, 168, int),
+        actors_refresh_hours=_bounded(raw, "actors_refresh_hours", 168, 24, 720, int),
+        epss_kev_days=_bounded(raw, "epss_kev_days", 90, 0, 3650, int),
+        nvd_max_lookups_per_run=_bounded(raw, "nvd_max_lookups_per_run", 30, 0, 500, int),
+        nvd_recheck_unscored_hours=_bounded(raw, "nvd_recheck_unscored_hours", 24, 1, 720, int),
+        nvd_recheck_scored_days=_bounded(raw, "nvd_recheck_scored_days", 30, 1, 365, int),
+        request_timeout=_bounded(raw, "request_timeout", 30, 5, 120, int),
+        max_bytes=_bounded(raw, "max_bytes", 25 * 1024 * 1024, 1024 * 1024, 100 * 1024 * 1024, int),
+        story_window_hours=_bounded(raw, "story_window_hours", 72, 1, 720, int),
+        story_min_similarity=_bounded(raw, "story_min_similarity", 0.45, 0.0, 1.0, float),
+        story_min_shared_words=_bounded(raw, "story_min_shared_words", 1.5, 0.0, 10.0, float),
+        overrides_path=_directory(raw, "overrides_file", "actor_overrides.yaml"),
+    )
