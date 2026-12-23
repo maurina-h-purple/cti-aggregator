@@ -219,11 +219,12 @@ def prune(conn: sqlite3.Connection, retention_days: int) -> int:
     return deleted
 
 
-def backup(conn: sqlite3.Connection, backup_dir: Path, keep_daily: int = 7, keep_weekly: int = 4) -> Path:
-    """Online backup (safe while running) to backups/cti-YYYYMMDD.db, then rotate."""
+def backup(conn: sqlite3.Connection, backup_dir: Path, keep: int = 3) -> Path:
+    """Online backup (safe while running) to backups/cti-YYYYMMDD-HHMMSSZ.db (UTC),
+    then delete all but the `keep` newest backups."""
     backup_dir.mkdir(parents=True, exist_ok=True)
-    today = datetime.now(timezone.utc).strftime("%Y%m%d")
-    dest_path = backup_dir / f"cti-{today}.db"
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%SZ")
+    dest_path = backup_dir / f"cti-{stamp}.db"
     tmp_path = dest_path.with_suffix(".db.tmp")
     dest = sqlite3.connect(str(tmp_path))
     try:
@@ -231,23 +232,14 @@ def backup(conn: sqlite3.Connection, backup_dir: Path, keep_daily: int = 7, keep
     finally:
         dest.close()
     tmp_path.replace(dest_path)
-    _rotate_backups(backup_dir, keep_daily, keep_weekly)
+    _rotate_backups(backup_dir, keep, newest=dest_path)
     return dest_path
 
 
-def _rotate_backups(backup_dir: Path, keep_daily: int, keep_weekly: int) -> None:
-    files = sorted(backup_dir.glob("cti-[0-9]*.db"), reverse=True)  # newest first
-    keep = set(files[:keep_daily])
-    weeks = {}
-    for f in files[keep_daily:]:
-        try:
-            day = datetime.strptime(f.stem[4:], "%Y%m%d")
-        except ValueError:
-            continue
-        week = day.isocalendar()[:2]
-        if week not in weeks and len(weeks) < keep_weekly:
-            weeks[week] = f
-    keep |= set(weeks.values())
-    for f in files:
-        if f not in keep:
-            f.unlink()
+def _rotate_backups(backup_dir: Path, keep: int, newest: Path) -> None:
+    """Keep the `keep` most recent backups (by modification time; the one just
+    written always counts as newest). Only cti-<digits>*.db files are touched."""
+    files = [f for f in backup_dir.glob("cti-[0-9]*.db") if f.is_file() and f != newest]
+    files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
+    for old in files[max(keep - 1, 0):]:
+        old.unlink()

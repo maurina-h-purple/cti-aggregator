@@ -94,7 +94,8 @@ def world(monkeypatch, now, make_config, tmp_path):
         pass
     w = W()
     w.cfg, w.calls, w.headers, w.state, w.sleeps, w.overrides = cfg, calls, headers_seen, state, sleeps, overrides
-    w.page = lambda: json.loads((cfg.settings.output_dir / "data.json").read_text(encoding="utf-8"))
+    w.page = lambda: json.loads((cfg.settings.output_dir / "api" / "v1" / "stories" / "latest.json").read_text(encoding="utf-8"))
+    w.meta = lambda: json.loads((cfg.settings.output_dir / "api" / "v1" / "meta.json").read_text(encoding="utf-8"))
     w.db = lambda: db.connect(cfg.settings.db_path)
     return w
 
@@ -113,7 +114,7 @@ def test_full_run_enriches_and_groups(world):
     stats = dict(conn.execute("SELECT name, items FROM intel_sources").fetchall())
     assert stats["kev"] == 3 and stats["actors"] >= 8
     conn.close()
-    assert "NVD API but is not endorsed" in world.page()["attribution"]
+    assert "NVD API but is not endorsed" in world.meta()["attribution"]
 
 
 def test_refresh_intervals_respected(world):

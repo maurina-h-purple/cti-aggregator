@@ -6,8 +6,9 @@
   python -m cti_aggregator retag          recompute watchlist hits for every stored article
   python -m cti_aggregator reprocess      redo CVE/actor extraction and story grouping for all articles
   python -m cti_aggregator prune          delete data older than retention_days
-  python -m cti_aggregator backup         online SQLite backup to data/backups (7 daily + 4 weekly)
+  python -m cti_aggregator backup         online SQLite backup to data/backups (keeps the newest backup_keep)
   python -m cti_aggregator stats          print database statistics
+  python -m cti_aggregator serve          dashboard on http://127.0.0.1:8080/ (local only; Ctrl+C to stop)
   python -m cti_aggregator set-nvd-key    store the NVD API key in Windows Credential Manager (prompted)
   python -m cti_aggregator clear-nvd-key  remove the stored NVD API key
 """
@@ -190,6 +191,26 @@ def cmd_reprocess(cfg: Config) -> int:
     return 0
 
 
+def cmd_serve(cfg: Config) -> int:
+    from .serve import serve
+    if not (cfg.settings.output_dir / "api" / "v1" / "meta.json").exists():
+        conn = open_db(cfg)
+        try:
+            render_site(conn, cfg)  # first start: build the pages so there is something to show
+        finally:
+            conn.close()
+    try:
+        serve(cfg.settings.output_dir, cfg.settings.serve_port)
+    except OSError as exc:
+        log.error("Could not start the dashboard server on 127.0.0.1:%d (%s). "
+                  "Is it already running, or is the port used by another program?",
+                  cfg.settings.serve_port, exc.strerror or exc)
+        return 1
+    except KeyboardInterrupt:
+        log.info("Dashboard server stopped")
+    return 0
+
+
 def cmd_set_nvd_key(cfg: Config) -> int:
     value = getpass.getpass("NVD API key (input hidden): ").strip()
     try:
@@ -242,7 +263,8 @@ def cmd_prune(cfg: Config) -> int:
 def cmd_backup(cfg: Config) -> int:
     conn = open_db(cfg)
     try:
-        log.info("Backup written: %s", repo.backup(conn, cfg.settings.backup_dir))
+        path = repo.backup(conn, cfg.settings.backup_dir, cfg.settings.backup_keep)
+        log.info("Backup written: %s (keeping the newest %d)", path, cfg.settings.backup_keep)
     finally:
         conn.close()
     return 0
@@ -266,7 +288,8 @@ def cmd_stats(cfg: Config) -> int:
 
 COMMANDS = {"run": cmd_run, "intel": cmd_intel, "rebuild": cmd_rebuild, "retag": cmd_retag,
             "reprocess": cmd_reprocess, "prune": cmd_prune, "backup": cmd_backup,
-            "stats": cmd_stats, "set-nvd-key": cmd_set_nvd_key, "clear-nvd-key": cmd_clear_nvd_key}
+            "stats": cmd_stats, "serve": cmd_serve,
+            "set-nvd-key": cmd_set_nvd_key, "clear-nvd-key": cmd_clear_nvd_key}
 
 
 def main(argv: list | None = None) -> int:

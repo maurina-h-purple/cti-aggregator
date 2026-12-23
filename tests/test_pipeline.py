@@ -82,19 +82,21 @@ def test_run_stores_history_without_duplicates(make_config, fake_web):
 def test_output_page_is_safe_and_complete(make_config, fake_web):
     cfg = make_config()
     cli.cmd_run(cfg)
-    page = (cfg.settings.output_dir / "index.html").read_text(encoding="utf-8")
-    data = json.loads((cfg.settings.output_dir / "data.json").read_text(encoding="utf-8"))
-    embedded = re.search(r"const DATA = (.*?);\n", page, re.S).group(1)
-    assert "<" not in embedded
-    template = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
-    assert page.lower().count("</script") == template.lower().count("</script")
+    out = cfg.settings.output_dir
+    data = json.loads((out / "api" / "v1" / "stories" / "latest.json").read_text(encoding="utf-8"))
+    # Pages are copied verbatim: no data is ever spliced into HTML.
+    for page in ("index.html", "dashboard.html"):
+        assert (out / page).read_bytes() == (ROOT / "web" / page).read_bytes()
+    assert not (out / "data.json").exists()
     titles = [i["title"] for i in data["items"]]
     assert titles[-1] == "Undated advisory"  # undated last
     assert all("<" not in t for t in titles)
     hits = {i["title"]: i["alerts"] for i in data["items"]}
     assert hits["Ransomware gang hits hospital"] == ["CVE-2026", "ransomware"]
-    status = {s["name"]: s for s in data["sources"]}
-    assert status["Broken"]["ok"] is False and status["Alpha"]["count"] == 2
+    health = json.loads((out / "api" / "v1" / "sources" / "health.json").read_text(encoding="utf-8"))
+    status = {s["name"]: s for s in health["sources"]}
+    assert status["Broken"]["ok"] == 0 and status["Alpha"]["items_seen"] == 2
+    assert "\r" not in status["Broken"]["error"] and "\n" not in status["Broken"]["error"]
     assert not list(cfg.settings.output_dir.glob("*.tmp"))
 
 
@@ -102,7 +104,7 @@ def test_watchlist_change_retags_history(make_config, fake_web):
     cli.cmd_run(make_config(keywords=["ransomware"]))
     cfg = make_config(keywords=["Patch Tuesday"])
     cli.cmd_run(cfg)
-    data = json.loads((cfg.settings.output_dir / "data.json").read_text(encoding="utf-8"))
+    data = json.loads((cfg.settings.output_dir / "api" / "v1" / "stories" / "latest.json").read_text(encoding="utf-8"))
     flagged = {i["title"] for i in data["items"] if i["alerts"]}
     assert flagged == {"Patch Tuesday roundup"}
 

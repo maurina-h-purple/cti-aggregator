@@ -5,15 +5,17 @@ curated RSS/Atom feeds, stores everything in a local SQLite database (one year
 of history), groups same-event coverage from different outlets into stories,
 extracts CVEs and enriches them with CVSS (NVD), CISA KEV status and EPSS
 scores, recognizes threat-actor names (MISP galaxy incl. MITRE ATT&CK groups),
-flags watchlist keywords, and generates a static HTML page with search and
-filtering. Nothing on the web side touches the database, so there is no
-server-side app to attack.
+flags watchlist keywords, and generates a dashboard (critical CVEs, new KEV
+entries, trending topics, most active actors, coverage volume, watchlist hits,
+source health) plus a searchable story feed. The pages are static files plus
+JSON, served by a small read-only web server on 127.0.0.1; nothing on the web
+side touches the database.
 
 *This product uses the NVD API but is not endorsed or certified by the NVD.*
 
 Roadmap and decisions: see `claude/plan-option-b.md` and
-`claude/progress-log.md` in the claude.ai project. **Current phase: 2 done**
-(threat-intel enrichment). Next: Phase 3/4 (analytics + dashboard page).
+`claude/progress-log.md` in the claude.ai project. **Current phase: 4 done**
+(analytics + dashboard). Next: Phase 5 polish, Phase 6 home server, Option C.
 
 ## Setup (Windows laptop)
 
@@ -36,7 +38,7 @@ py -3.12 -m venv .venv          # once; skip if .venv already exists
 .\.venv\Scripts\python.exe -m cti_aggregator retag          # recompute watchlist hits for all history
 .\.venv\Scripts\python.exe -m cti_aggregator reprocess      # redo CVE/actor extraction + story grouping
 .\.venv\Scripts\python.exe -m cti_aggregator prune          # delete data older than retention_days
-.\.venv\Scripts\python.exe -m cti_aggregator backup         # online backup to data\backups (7 daily + 4 weekly)
+.\.venv\Scripts\python.exe -m cti_aggregator backup         # online backup to data\backups (keeps the newest 3)
 .\.venv\Scripts\python.exe -m cti_aggregator set-nvd-key    # store the NVD API key (prompted, hidden)
 .\.venv\Scripts\python.exe -m cti_aggregator clear-nvd-key  # remove it
 ```
@@ -67,8 +69,37 @@ recorded and shown by `stats`.
 context), ignore aliases that cause false matches, and add actors the MISP
 catalogs don't have yet (e.g. new ransomware gangs).
 
-Open `output\index.html` in a browser. `python aggregator.py` still works and
-is the same as `run`. Add `-v` for debug logging.
+`python aggregator.py` still works and is the same as `run`. Add `-v` for debug logging.
+
+### Opening the dashboard
+
+```powershell
+.\.venv\Scripts\python.exe -m cti_aggregator serve
+```
+
+Then browse to **http://127.0.0.1:8080/dashboard.html** (the feed is at
+`/index.html`). The server only listens on your own machine; stop it with
+Ctrl+C. To have it always running, create a scheduled task that starts it at
+logon (see *Scheduled tasks* below). Opening the HTML files directly from the
+folder shows a "start the server" message, because the pages load their data
+over HTTP.
+
+The dashboard's time range (7 / 30 / 90 days, 1 year) applies to every panel;
+each chart has a Table button. Trending topics compare the last 7 or 30 days
+with the 4x longer period before; until enough history exists, the panel shows
+most-mentioned topics and says so.
+
+### Scheduled tasks (Task Scheduler, run as you, no admin)
+
+| Task | Trigger | Action (Program: `.venv\Scripts\pythonw.exe`, Start in: project folder) |
+|---|---|---|
+| CTI Aggregator - Fetch | At log on (+2 min) and every 30 min, indefinitely | `-m cti_aggregator run` |
+| CTI Aggregator - Backup | Daily | `-m cti_aggregator backup` |
+| CTI Aggregator - Server | At log on | `-m cti_aggregator serve` (uncheck "Stop the task if it runs longer than") |
+
+For all three: "Run only when user is logged on", not "highest privileges";
+Conditions: uncheck "Start only if on AC power"; Settings: "Do not start a new
+instance" if already running.
 
 Each run adds new articles to the database; already-seen URLs (including
 tracking-parameter variants) are ignored, so history builds up over time.
@@ -79,13 +110,13 @@ Changing the watchlist automatically re-tags all stored articles on the next run
 | Path | Purpose |
 |---|---|
 | `cti_aggregator/` | The application package (see below) |
-| `web/index.html` | Page template; data is embedded at build time |
+| `web/` | Pages (`dashboard.html`, `index.html`) and `assets/` (CSS, JS); no inline script or style |
 | `sources.yaml` | Feeds, watchlist keywords, settings, intel tuning |
 | `actor_overrides.yaml` | Trusted / ignored actor aliases, extra actors |
 | `data/cache/` | Cached actor catalogs (for rebuilding after an overrides edit) |
 | `data/cti.db` | SQLite database (created on first run; not in git) |
-| `data/backups/` | Database backups |
-| `output/` | Generated site: `index.html`, `data.json` |
+| `data/backups/` | Database backups, `cti-YYYYMMDD-HHMMSSZ.db` (UTC); only the newest `backup_keep` (3) are kept |
+| `output/` | Generated site: `dashboard.html`, `index.html` (feed), `assets/`, `api/v1/*.json` |
 | `logs/cti.log` | Rotating run log (1 MB x 5) |
 | `tests/` | pytest suite, incl. a deliberately hostile fixture feed |
 | `deploy/docker/` | v1.0 Docker files, to be updated in Phase 6 (home server) |
@@ -110,7 +141,9 @@ Changing the watchlist automatically re-tags all stored articles on the next run
 | `store/migrations/` | Numbered SQL schema migrations |
 | `store/repo.py` | All database writes: sources, runs, articles, keywords, prune, backup |
 | `analytics/queries.py` | All reads. Every dashboard number will come from here (future API) |
-| `render/static.py` | Builds `output/` atomically from the database |
+| `analytics/trends.py` | Trending-topic term extraction and lift scoring |
+| `render/static.py` | Writes `output/api/v1/*.json` (one file per panel and time range) and copies `web/` |
+| `serve.py` | Local read-only web server for `output/` (127.0.0.1 only) |
 | `cli.py` | Commands |
 
 ## Configuration (`sources.yaml`)
@@ -135,8 +168,15 @@ Feed content is treated as hostile input throughout:
 
 - All HTML is stripped server-side; the page renders feed text via
   `textContent` only, never `innerHTML`. Embedded JSON escapes `<`.
-- Strict CSP on the page (no external loads, no forms, no framing) plus
-  `no-referrer`; links use `rel="noopener noreferrer"` and an http/https allowlist.
+- Strict CSP: scripts, styles and data only from the same origin; no inline
+  script or style (tests enforce it), no forms, no framing; `no-referrer`;
+  links use `rel="noopener noreferrer"` and an http/https allowlist.
+- Charts are hand-built SVG/HTML with no third-party JavaScript.
+- Local server: binds to 127.0.0.1 only with an exclusive port; GET/HEAD only;
+  serves files from `output/` only (no directory listings, dotfiles, temp
+  files or path traversal); rejects requests whose Host header isn't
+  127.0.0.1/localhost on its port (DNS-rebinding guard); sends CSP,
+  nosniff, frame and referrer headers; reports no Python/OS version.
 - Fetcher: TLS verification always on, with roots from the Windows certificate
   store (`truststore`) so corporate TLS inspection works without disabling it;
   per-feed timeout; 5 MB response cap; hash-pinned dependencies.

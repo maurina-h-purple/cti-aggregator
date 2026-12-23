@@ -1,5 +1,6 @@
 """Database schema, migrations, writes, pruning and backups."""
 
+import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
@@ -137,21 +138,39 @@ def test_latest_articles_window_order_and_keywords(conn):
     assert rows[0]["keywords"] == ["ransomware", "zero-day"]
 
 
-def test_backup_is_a_valid_copy_and_rotates(conn, tmp_path):
+def test_backup_is_timestamped_valid_and_keeps_only_newest(conn, tmp_path):
+    import os
     ids = _sources(conn)
     with db.transaction(conn):
         repo.insert_articles(conn, ids["Alpha"], [_item("https://a.example/1")])
     bdir = tmp_path / "backups"
     bdir.mkdir()
-    start = datetime(2026, 1, 1)
-    for i in range(40):  # pre-existing daily backups for 40 days
-        (bdir / f"cti-{(start + timedelta(days=i)):%Y%m%d}.db").write_bytes(b"old")
-    path = repo.backup(conn, bdir)
+    # Older backups in both the old (date-only) and new naming styles, oldest first.
+    old_names = ["cti-20261201.db", "cti-20261210-120000Z.db", "cti-20261218.db",
+                 "cti-20261218-150000Z.db"]
+    for age, name in enumerate(reversed(old_names), start=1):
+        f = bdir / name
+        f.write_bytes(b"old")
+        os.utime(f, (1_700_000_000 - age * 3600, 1_700_000_000 - age * 3600))
+    (bdir / "notes.txt").write_text("not a backup")       # never touched
+    (bdir / "cti-manual-copy.db").write_bytes(b"keep me")  # doesn't match cti-<digits>
+    path = repo.backup(conn, bdir, keep=3)
+    assert re.fullmatch(r"cti-\d{8}-\d{6}Z\.db", path.name)
     copy = sqlite3.connect(str(path))
     assert copy.execute("SELECT COUNT(*) FROM articles").fetchone()[0] == 1
     copy.close()
-    assert len(list(bdir.glob("cti-*.db"))) == 7 + 4
+    remaining = sorted(f.name for f in bdir.glob("cti-[0-9]*.db"))
+    assert remaining == sorted([path.name, "cti-20261218-150000Z.db", "cti-20261218.db"])
+    assert (bdir / "notes.txt").exists() and (bdir / "cti-manual-copy.db").exists()
     assert not list(bdir.glob("*.tmp"))
+
+
+def test_backup_keep_one(conn, tmp_path):
+    bdir = tmp_path / "b"
+    first = repo.backup(conn, bdir, keep=1)
+    first.rename(bdir / "cti-20200101-000000Z.db")
+    second = repo.backup(conn, bdir, keep=1)
+    assert [f.name for f in bdir.glob("cti-*.db")] == [second.name]
 
 
 def test_readonly_connection_cannot_write(conn, tmp_path):

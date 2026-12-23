@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Defense in depth; the local server sends the same policy as a header. -->
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>CTI Dashboard</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="topline">
+    <h1><span>CTI</span> Dashboard</h1>
+    <nav class="tabs"><a href="dashboard.html" class="here">Dashboard</a><a href="index.html">Feed</a></nav>
+  </div>
+  <div class="meta" id="meta">Loading…</div>
+  <div class="controls">
+    <div class="windows" id="windows" role="group" aria-label="Time range"><span class="label">Time range</span></div>
+  </div>
+</header>
+<main class="dash">
+  <div id="notice" hidden></div>
+  <section class="tiles" id="tiles" aria-label="Key numbers"></section>
+  <div class="grid">
+    <section class="panel wide" id="p-cves">
+      <div class="panel-head"><div><h2>Critical vulnerabilities in the news</h2>
+        <p class="sub">CVEs mentioned in coverage, ranked: in CISA KEV first, then exploit probability (EPSS), CVSS, and number of outlets.</p></div></div>
+      <div class="body"></div>
+    </section>
+    <section class="panel" id="p-trends">
+      <div class="panel-head"><div><h2>Trending topics</h2><p class="sub"></p></div>
+        <button class="toggle" type="button">Table</button></div>
+      <div class="body chart"></div>
+    </section>
+    <section class="panel" id="p-actors">
+      <div class="panel-head"><div><h2>Most active threat actors</h2>
+        <p class="sub">Distinct stories mentioning each actor; the line shows stories per day.</p></div>
+        <button class="toggle" type="button">Table</button></div>
+      <div class="body chart"></div>
+    </section>
+    <section class="panel wide" id="p-kev">
+      <div class="panel-head"><div><h2>New in CISA KEV</h2>
+        <p class="sub">Vulnerabilities CISA added to its Known Exploited Vulnerabilities catalog in this period.</p></div></div>
+      <div class="body scroll"></div>
+    </section>
+    <section class="panel wide" id="p-volume">
+      <div class="panel-head"><div><h2>Coverage volume</h2><p class="sub"></p></div>
+        <button class="toggle" type="button">Table</button></div>
+      <div class="legend"></div>
+      <div class="body chart"></div>
+    </section>
+    <section class="panel" id="p-watch">
+      <div class="panel-head"><div><h2>Watchlist hits</h2>
+        <p class="sub">Stories matching each watchlist term (edit the list in sources.yaml).</p></div>
+        <button class="toggle" type="button">Table</button></div>
+      <div class="body chart"></div>
+    </section>
+    <section class="panel" id="p-sources">
+      <div class="panel-head"><div><h2>Source health</h2>
+        <p class="sub">Result of the latest run and success rate over the last 7 days.</p></div></div>
+      <div class="body scroll"></div>
+    </section>
+  </div>
+  <footer class="attribution" id="attribution"></footer>
+</main>
+<script src="assets/common.js"></script>
+<script src="assets/charts.js"></script>
+<script src="assets/dashboard.js"></script>
+</body>
+</html>

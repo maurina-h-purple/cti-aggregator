@@ -7,6 +7,8 @@ settings:
   request_timeout: 15        # seconds
   max_response_bytes: 5242880  # 5 MB cap per feed
   retention_days: 365        # articles older than this are pruned from the database
+  backup_keep: 3             # number of database backups to keep in data/backups
+  serve_port: 8080           # dashboard server port (always bound to 127.0.0.1 only)
   data_dir: data             # SQLite database + backups (relative to the project folder)
   output_dir: output         # generated site
   log_dir: logs              # rotating run logs

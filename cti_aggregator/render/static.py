@@ -1,24 +1,32 @@
 """Render the static site from the database.
 
-Output: output/index.html (data embedded) and output/data.json. Phase 4 adds
-the output/api/v1/*.json files shaped like future API responses.
+output/
+  index.html, dashboard.html, assets/*      copied from web/ (no inline script or style)
+  api/v1/...                                JSON shaped like the future read-only API (Option C)
+
+Every file is written atomically (temp file + replace); meta.json is written last,
+so a page that sees a new generated_at also sees the files of that build.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import shutil
 import sqlite3
 import tempfile
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .. import __version__
 from ..analytics import queries
 from ..config import ROOT, Config
 from ..models import from_db, to_iso
 
-TEMPLATE = ROOT / "web" / "index.html"
-PLACEHOLDER = "/*__DATA__*/null"
+WEB = ROOT / "web"
+WINDOWS = (7, 30, 90, 365)
+TREND_WINDOWS = (7, 30)
 ATTRIBUTION = (
     "This product uses the NVD API but is not endorsed or certified by the NVD. "
     "Known Exploited Vulnerabilities: CISA. EPSS scores: FIRST.org. "
@@ -26,22 +34,32 @@ ATTRIBUTION = (
 )
 
 
-def _atomic_write(path: Path, text: str) -> None:
-    """Write to a temp file in the same folder, then swap it in."""
+def _atomic_write(path: Path, data: bytes) -> None:
+    """Write to a temp file in the same folder, then swap it in.
+
+    On Windows the swap fails while another process holds the target open
+    (e.g. a browser or the server mid-read), so retry briefly.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(text)
-        os.replace(tmp, path)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        for attempt in range(20):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if attempt == 19:
+                    raise
+                time.sleep(0.1)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
 
 
-def embed_json(data: dict) -> str:
-    """JSON safe to place inside <script>: '<' escaped so nothing can close the block."""
-    return json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
+def _write_json(path: Path, obj) -> None:
+    _atomic_write(path, json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
 
 
 def _cve_badge(d: dict) -> dict:
@@ -55,9 +73,9 @@ def _cve_badge(d: dict) -> dict:
     }
 
 
-def build_page_data(conn: sqlite3.Connection, cfg: Config) -> dict:
+def story_cards(conn: sqlite3.Connection, days: int) -> list:
     """One card per story: the newest article, with the other outlets as 'also covered by'."""
-    rows = queries.latest_articles(conn, days=cfg.settings.days_back)
+    rows = queries.latest_articles(conn, days=days)
     details = queries.cve_details(conn, (c for r in rows for c in r["cves"]))
     cards, by_story = [], {}
     for r in rows:  # newest first
@@ -82,27 +100,52 @@ def build_page_data(conn: sqlite3.Connection, cfg: Config) -> dict:
         cards.append(card)
     for card in cards:
         card["cves"] = [_cve_badge(details[c]) for c in card.pop("_cves") if c in details]
-    statuses = [
-        {"name": h["name"], "ok": bool(h["ok"]), "error": h["error"],
-         "count": h["items_seen"] or 0, "new": h["items_new"] or 0}
-        for h in queries.source_health(conn)
-    ]
-    return {
-        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "keywords": list(cfg.keywords),
-        "sources": statuses,
-        "stats": queries.database_stats(conn),
-        "attribution": ATTRIBUTION,
-        "items": cards,
+    return cards
+
+
+def build_api(conn: sqlite3.Connection, cfg: Config) -> dict:
+    """{relative path: JSON-able object} for everything under api/v1/."""
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    files = {
+        "stories/latest.json": {"generated_at": now, "days": cfg.settings.days_back,
+                                "items": story_cards(conn, cfg.settings.days_back)},
+        "sources/health.json": {"generated_at": now, "sources": queries.source_health_detail(conn)},
     }
+    for w in WINDOWS:
+        files[f"kpis/{w}d.json"] = queries.kpis(conn, w)
+        files[f"volume/daily-{w}d.json"] = queries.volume_daily(conn, w)
+        files[f"cves/critical-{w}d.json"] = {"days": w, "cves": queries.critical_cves_detail(conn, w, 25)}
+        files[f"cves/kev-new-{w}d.json"] = {"days": w, "entries": queries.new_kev_detail(conn, w)}
+        files[f"actors/top-{w}d.json"] = queries.actor_activity(conn, w, 15)
+        files[f"watchlist/hits-{w}d.json"] = queries.watchlist_daily(conn, w)
+    for w in TREND_WINDOWS:
+        files[f"trends/terms-{w}d.json"] = queries.trending_terms(conn, w)
+    stats = queries.database_stats(conn)
+    files["meta.json"] = {
+        "generated_at": now, "version": __version__, "windows": list(WINDOWS),
+        "trend_windows": list(TREND_WINDOWS), "days_back": cfg.settings.days_back,
+        "stats": stats, "latest_run": queries.latest_run(conn),
+        "intel": queries.intel_status(conn), "keywords": list(cfg.keywords),
+        "attribution": ATTRIBUTION,
+    }
+    return files
 
 
-def render_site(conn: sqlite3.Connection, cfg: Config, template: Path = TEMPLATE) -> Path:
-    data = build_page_data(conn, cfg)
+def copy_web(out: Path, web: Path = WEB) -> None:
+    for src in sorted(web.rglob("*")):
+        if src.is_file() and not src.name.startswith("."):
+            _atomic_write(out / src.relative_to(web), src.read_bytes())
+
+
+def render_site(conn: sqlite3.Connection, cfg: Config, web: Path = WEB) -> Path:
     out = cfg.settings.output_dir
-    _atomic_write(out / "data.json", json.dumps(data, ensure_ascii=False, indent=1))
-    page = template.read_text(encoding="utf-8")
-    if page.count(PLACEHOLDER) != 1:
-        raise ValueError(f"{template} must contain exactly one {PLACEHOLDER}")
-    _atomic_write(out / "index.html", page.replace(PLACEHOLDER, embed_json(data)))
-    return out / "index.html"
+    copy_web(out, web)
+    files = build_api(conn, cfg)
+    meta = files.pop("meta.json")
+    for rel, obj in files.items():
+        _write_json(out / "api" / "v1" / rel, obj)
+    _write_json(out / "api" / "v1" / "meta.json", meta)  # last: marks the build complete
+    legacy = out / "data.json"  # replaced by api/v1/stories/latest.json
+    if legacy.exists():
+        legacy.unlink()
+    return out / "dashboard.html"

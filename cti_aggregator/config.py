@@ -28,6 +28,8 @@ class Settings:
     request_timeout: int
     max_response_bytes: int
     retention_days: int
+    backup_keep: int
+    serve_port: int
     data_dir: Path
     output_dir: Path
     log_dir: Path
@@ -111,6 +113,8 @@ def load_config(path: Path | None = None) -> Config:
         request_timeout=_bounded(raw, "request_timeout", 15, 1, 120, int),
         max_response_bytes=_bounded(raw, "max_response_bytes", 5 * 1024 * 1024, 1024, 50 * 1024 * 1024, int),
         retention_days=_bounded(raw, "retention_days", 365, 7, 3650, int),
+        backup_keep=_bounded(raw, "backup_keep", 3, 1, 100, int),
+        serve_port=_bounded(raw, "serve_port", 8080, 1024, 65535, int),
         data_dir=_directory(raw, "data_dir", "data"),
         output_dir=_directory(raw, "output_dir", "output"),
         log_dir=_directory(raw, "log_dir", "logs"),

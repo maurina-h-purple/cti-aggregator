@@ -15,7 +15,7 @@ from cti_aggregator.fetch import feeds
 from cti_aggregator.models import Item, sort_key
 
 SETTINGS = Settings(days_back=14, max_items_per_source=40, request_timeout=5,
-                    max_response_bytes=1024, retention_days=365,
+                    max_response_bytes=1024, retention_days=365, backup_keep=3, serve_port=8080,
                     data_dir=ROOT, output_dir=ROOT, log_dir=ROOT)
 SOURCE = {"name": "Hostile", "url": "https://example.com/feed", "category": "News"}
 CUTOFF = datetime(2026, 1, 1, tzinfo=timezone.utc)
